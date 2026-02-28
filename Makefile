@@ -163,6 +163,7 @@ $(shell echo "Makefile flags: $(MAKEFLAGS)" $(DUMMYSHELLSILENT))
 $(shell echo "Makefile targets: $(MAKECMDGOALS)" $(DUMMYSHELLSILENT))
 
 # Phony Targets
+.PHONY: rust-release rust-preparepkg rust-install
 .PHONY: release			# Release build - generate executable $BINDIR/$RELEASE/$EXENAME
 .PHONY: debug			# Debug build - generate executable $BINDIR/$DEBUG/$EXENAME
 .PHONY: prepare			# Prepare dependencies for build (for Steam Deck, see DEPENDENCIES above)
@@ -301,6 +302,24 @@ $(DEBUGPATH): $(DEBUGOBJECTS) | $(CHECKDEPS) $(DEBUGDIR)
 	$(CC) $(filter %.o,$^) $(DEBUGPARS) $(ADDLIBS) -o $@
 
 # See also second expansion at the end
+
+# Rust build and package
+RUSTRELEASEPATH = rust/target/release/$(EXENAME)
+
+rust-release:
+	cd rust && cargo build --release --no-default-features --features linux-shared-hidraw
+	strip $(RUSTRELEASEPATH) 2>/dev/null || true
+
+rust-preparepkg: rust-release
+	@echo "Preparing Rust binary package in $(PKGPREPDIR)"
+	@mkdir -p $(PKGPREPDIR)
+	rm -rf $(PKGPREPDIR)/*
+	cp $(RUSTRELEASEPATH) $(PKGPREPDIR)/$(EXENAME)
+	cp $(PKGDIR)/* $(PKGPREPDIR)/
+
+rust-install: rust-preparepkg
+	@echo "Installing"
+	cd $(PKGPREPDIR) && ./$(INSTALLSCRIPT)
 
 # Binary package
 

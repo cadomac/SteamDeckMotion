@@ -42,3 +42,6 @@ launchdebug
 # Additional files
 *.hex
 *.tmp
+
+# Rust
+rust/target/

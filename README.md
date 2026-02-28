@@ -1,29 +1,28 @@
 # SteamDeck Motion Service
-**JSON UDP Motion Server** for real-time gyroscope and accelerometer data from **Steam Deck**.
+
+**HTTP/WebSocket and UDP Motion Server** for real-time gyroscope and accelerometer data from **Steam Deck**.
 
 ## Overview
 
-This service continuously reads motion data from the Steam Deck's built-in IMU (Inertial Measurement Unit) and broadcasts it as JSON over UDP. Perfect for building motion-aware applications, accessibility tools, or motion sickness mitigation systems.
+This service continuously reads motion data from the Steam Deck's built-in IMU (Inertial Measurement Unit) and serves it over HTTP, WebSocket, and optional UDP. Perfect for Decky Loader plugins, motion-aware applications, accessibility tools, or motion sickness mitigation systems.
 
 ## Features
 
 - **Real-time motion data** at 60Hz output (250Hz internal processing)
-- **Simple JSON format** - easy to integrate with any programming language
-- **UDP broadcasting** - multiple applications can receive data simultaneously
-- **Robust frame handling** - automatic recovery from missed frames
-- **Low latency** - optimized for real-time applications
-- **Auto-start service** - runs automatically on boot
+- **HTTP API** — `GET /api/motion` for latest data; `GET /api/stream` for SSE; `ws://.../ws` for WebSocket
+- **UDP broadcasting** — backward compatible; send any packet to register, receive 60Hz JSON
+- **Decky Loader ready** — Python backend can `fetch('http://127.0.0.1:27760/api/motion')` or connect via WebSocket
+- **Secure defaults** — binds to 127.0.0.1 only (localhost)
+- **Auto-start service** — runs automatically on boot
 
 ## Data Format
-
-The service broadcasts JSON packets over UDP port **27760**:
 
 ```json
 {
   "timestamp": 1672531200123,
   "accel": {"x": 0.15, "y": -0.03, "z": 0.98},
   "gyro": {"pitch": 2.1, "yaw": -0.5, "roll": 1.3},
-  "frameId": 12456,
+  "frame_id": 12456,
   "magnitude": {"accel": 1.02, "gyro": 2.7}
 }
 ```
@@ -33,7 +32,7 @@ The service broadcasts JSON packets over UDP port **27760**:
 - **timestamp**: Microseconds since epoch
 - **accel**: Acceleration in G units (x=left/right, y=forward/back, z=up/down)
 - **gyro**: Angular velocity in degrees/second (pitch, yaw, roll)
-- **frameId**: Sequential frame counter for tracking
+- **frame_id**: Sequential frame counter for tracking
 - **magnitude**: Total magnitude of acceleration and gyroscope vectors
 
 ## Installation
@@ -64,145 +63,167 @@ systemctl --user status sdmotion
 journalctl --user -f -u sdmotion
 ```
 
-### Testing Data Reception
+### API Endpoints (default: http://127.0.0.1:27760)
+
+| Endpoint | Description |
+|----------|-------------|
+| `GET /api/motion` | Latest motion JSON |
+| `GET /api/stream` | Server-Sent Events stream at 60Hz |
+| `GET /ws` | WebSocket stream at 60Hz |
+
+### Testing
+
 ```bash
-# Listen for JSON data on port 27760
+# HTTP - latest motion
+curl http://127.0.0.1:27760/api/motion
+
+# UDP - register and receive (legacy)
 nc -u -l 27760
+# In another terminal: echo "register" | nc -u 127.0.0.1 27760
 ```
 
 ## Configuration
 
-The service can be configured via environment variables:
+Environment variables (set in `~/.config/systemd/user/sdmotion.service.d/override.conf` or export before starting):
 
-```bash
-# Custom UDP port (default: 27760)
-export SDMOTION_SERVER_PORT=28000
-systemctl --user restart sdmotion
-```
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `SDMOTION_HTTP_PORT` | 27760 | HTTP/WebSocket port |
+| `SDMOTION_UDP_PORT` | same as HTTP | UDP port (0 = disabled) |
+| `SDMOTION_BIND` | 127.0.0.1 | Bind address |
+
+## Decky Loader Integration
+
+The service is designed as a backend for Decky Loader plugins (Python + React):
+
+1. **Python backend**: Fetch motion via HTTP or WebSocket
+   ```python
+   import requests
+   r = requests.get('http://127.0.0.1:27760/api/motion')
+   motion = r.json()
+   ```
+   Or use `websockets` for streaming at 60Hz.
+
+2. **React frontend**: Receive data from Python via Decky's bridge (e.g. `decky.backend.call_backend_method`).
+
+3. **Service management**: The plugin can start/stop the service if needed (e.g. via `systemctl --user`).
 
 ## Development
 
-### Building from Source
+### Building from Source (Rust)
 
-**Prerequisites:**
+**Prerequisites (SteamOS/Arch):**
 ```bash
-sudo pacman -S base-devel gcc glibc linux-api-headers ncurses systemd-libs hidapi
+# Rust toolchain
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+
+# System libs for HID (if not present)
+sudo pacman -S hidapi
 ```
 
 **Build:**
 ```bash
-git clone the repo
-cd into the repo
-make release
+# From repo root (SteamOS/Arch)
+make rust-release
+
+# Or from rust/
+cd rust && cargo build --release --no-default-features --features linux-shared-hidraw
 ```
+
+> **Note:** Build on SteamOS or a Linux machine. On macOS, you may need to run `sudo xcodebuild -license` first if you see linker errors. The Rust binary targets Linux (hidraw) and is intended to run on Steam Deck.
 
 **Install:**
 ```bash
-make install
+make rust-install
 ```
 
-### Project Structure
-```
-inc/
-├── motion/          # Simple motion data structures and JSON server
-├── sdgyrodsu/       # Steam Deck HID frame processing
-├── hiddev/          # HID device reading infrastructure
-├── pipeline/        # Multi-threaded processing pipeline
-└── log/             # Logging utilities
+### Project Structure (Rust)
 
-src/
-├── motion/          # JSON server implementation
-├── sdgyrodsu/       # Motion data processing
-├── hiddev/          # HID device readers
-├── pipeline/        # Threading and pipeline utilities
-└── main.cpp         # Service entry point
 ```
+rust/
+├── src/
+│   ├── main.rs      # Entry point, config, shutdown
+│   ├── config.rs    # Env config (port, bind)
+│   ├── hid.rs       # HID device open/read
+│   ├── frame.rs     # Safe HID frame parsing
+│   ├── motion.rs    # Motion conversion, JSON
+│   ├── pipeline.rs  # HID read loop, shared state
+│   └── serve.rs     # HTTP/WS/UDP servers
+├── Cargo.toml
+└── Makefile
+```
+
+### Legacy C++ Build
+
+The original C++ implementation is still in `inc/`, `src/`. Use `make release` and `make install` for the C++ build.
 
 ## Use Cases
 
-- **Motion sickness mitigation** - Detect rapid movements and apply visual cues
-- **Accessibility tools** - Motion-based controls for users with limited mobility
-- **Gaming enhancements** - Motion controls for emulators and games
-- **Fitness tracking** - Monitor movement patterns and activity
-- **VR/AR applications** - Use Steam Deck as motion controller
-- **Research and prototyping** - Access to high-quality IMU data
+- **Motion sickness mitigation** — Detect rapid movements and apply visual cues
+- **Accessibility tools** — Motion-based controls for users with limited mobility
+- **Gaming enhancements** — Motion controls for emulators and games
+- **Fitness tracking** — Monitor movement patterns and activity
+- **VR/AR applications** — Use Steam Deck as motion controller
+- **Research and prototyping** — Access to high-quality IMU data
 
 ## Client Examples
 
-### Python Client
+### Python (HTTP)
 ```python
-import socket
-import json
-
-sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-sock.bind(('localhost', 27760))
-
-while True:
-    data, addr = sock.recvfrom(1024)
-    motion = json.loads(data.decode())
-    print(f"Accel: {motion['accel']}, Gyro: {motion['gyro']}")
+import requests
+r = requests.get('http://127.0.0.1:27760/api/motion')
+motion = r.json()
+print(f"Accel: {motion['accel']}, Gyro: {motion['gyro']}")
 ```
 
-### JavaScript/Node.js Client
-```javascript
-const dgram = require('dgram');
-const client = dgram.createSocket('udp4');
+### Python (UDP legacy)
+```python
+import socket, json
+sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+sock.bind(('', 0))  # Any available port
+sock.sendto(b"register", ('127.0.0.1', 27760))
+while True:
+    data, _ = sock.recvfrom(1024)
+    motion = json.loads(data.decode())
+    print(motion)
+```
 
-client.bind(27760);
-client.on('message', (msg) => {
-    const motion = JSON.parse(msg.toString());
-    console.log(`Accel: ${JSON.stringify(motion.accel)}`);
-});
+### JavaScript/Node.js
+```javascript
+const response = await fetch('http://127.0.0.1:27760/api/motion');
+const motion = await response.json();
+console.log(motion.accel, motion.gyro);
 ```
 
 ## Troubleshooting
 
 ### Service Won't Start
 ```bash
-# Check service status
 systemctl --user status sdmotion
-
-# Check permissions (should have hidraw access)
-ls -la /dev/hidraw*
-
-# Check logs for errors
+ls -la /dev/hidraw*   # Check hidraw access
 journalctl --user -u sdmotion
 ```
 
 ### No Data Received
 ```bash
-# Verify service is broadcasting
-ss -ulpn | grep 27760
-
-# Test with netcat
-nc -u -l 27760
-
-# Check firewall (if using remote access)
-sudo ufw allow 27760/udp
+curl http://127.0.0.1:27760/api/motion
+ss -tlnp | grep 27760
 ```
 
-### High CPU Usage
-The service is optimized for low CPU usage. High usage may indicate:
-- Hardware issues with the IMU
-- Multiple applications reading data simultaneously
-- Log level set too high
+### hidraw Permissions
+You may need udev rules or `plugdev` group for non-root access. On SteamOS, the default user typically has access.
 
 ## Technical Details
 
-- **HID Interface**: Uses USB interface 2 of Steam Deck controller (VID: 0x28de, PID: 0x1205)
-- **Data Rate**: 250Hz internal processing, 60Hz UDP output
+- **HID Interface**: USB interface 2 of Steam Deck controller (VID: 0x28de, PID: 0x1205)
+- **Data Rate**: 250Hz internal processing, 60Hz output
 - **Accuracy**: 16-bit accelerometer and gyroscope data
-- **Latency**: < 5ms from hardware to UDP packet
-- **Threading**: Multi-threaded pipeline for optimal performance
+- **Latency**: < 5ms from hardware to API response
 
 ## License
 
 MIT License - see LICENSE file for details.
 
-## Contributing
-
-Contributions welcome! Please read the contributing guidelines and submit pull requests.
-
 ## Acknowledgments
 
-Based on the excellent SteamDeckGyroDSU project by kmicki, adapted for general-purpose motion data access.
+Based on the excellent SteamDeckGyroDSU project by kmicki, adapted for general-purpose motion data access. Refactored to Rust for SteamOS and Decky Loader integration.

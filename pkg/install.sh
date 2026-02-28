@@ -56,7 +56,9 @@ fi
 if systemctl --user -q enable --now sdmotion.service >/dev/null; then
 	echo "Installation done."
 	echo ""
-	echo "Motion service is now running and broadcasting JSON motion data on UDP port 27760"
+	echo "Motion service is now running."
+	echo "  HTTP/WebSocket: http://127.0.0.1:27760/api/motion and ws://127.0.0.1:27760/ws"
+	echo "  UDP broadcast: port 27760 (send any packet to register)"
 	echo "Service will auto-start on boot."
 	echo ""
 	echo "To check status: systemctl --user status sdmotion"

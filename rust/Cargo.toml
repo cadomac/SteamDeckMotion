@@ -1,0 +1,31 @@
+[package]
+name = "sdmotion"
+version = "3.0.0"
+edition = "2021"
+description = "Steam Deck Motion Service - JSON motion server for IMU data"
+license = "MIT"
+
+[dependencies]
+# HID device access (hidraw on Linux)
+# Use default features for dev (macOS); on SteamOS/Arch use: --no-default-features --features linux-shared-hidraw
+hidapi = "2"
+
+# Async runtime
+tokio = { version = "1", features = ["full"] }
+
+# HTTP server and WebSocket
+axum = { version = "0.7", features = ["json", "ws", "macros"] }
+
+# JSON serialization
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Logging
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# Config from env
+clap = { version = "4", features = ["env"] }
+
+# SSE streaming
+async-stream = "0.3"
