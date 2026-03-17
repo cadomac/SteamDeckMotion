@@ -59,7 +59,7 @@ namespace kmicki::sdgyrodsu
         data.accel_z = SmoothAccel(lastAccelTtB, frame.AccelAxisTopToBottom);
         
         // Convert gyroscope data
-        if(frame.Header & 0xFF == 0xDD)
+        if((frame.Header & 0xFF) == 0xDD)
         {
             // No gyro data available
             data.gyro_pitch = 0.0f;

@@ -80,7 +80,7 @@ namespace kmicki::motion
         sockInServer = sockaddr_in();
         sockInServer.sin_family = AF_INET;
         sockInServer.sin_port = htons(broadcastPort);
-        sockInServer.sin_addr.s_addr = INADDR_ANY;
+        sockInServer.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
 
         if(bind(socketFd, (sockaddr*)&sockInServer, sizeof(sockInServer)) < 0)
             throw std::runtime_error("JsonServer: Bind failed.");
